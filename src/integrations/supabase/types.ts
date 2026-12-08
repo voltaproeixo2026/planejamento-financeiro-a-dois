@@ -20,6 +20,7 @@ export type Database = {
           household_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           household_id: string
@@ -43,21 +44,22 @@ export type Database = {
       households: {
         Row: {
           created_at: string
-          data: Json
+          data: NonNullable<Json>
           id: string
           invite_code: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           id?: string
           invite_code?: string
           updated_at?: string
         }
         Update: {
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           id?: string
           invite_code?: string
           updated_at?: string
