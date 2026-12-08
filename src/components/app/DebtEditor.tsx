@@ -31,12 +31,32 @@ function applyDraft(d: Debt, f: Draft): Debt | string {
   return editDebt(d, patch, f.start, current);
 }
 
+const DEFAULT_ORIGINS = ['Cartão mãe', 'Cartão Josias', 'Empréstimo Josias', 'Cartão Cícero'];
+const NEW = '__new__';
+
+/** "Onde é a dívida": pick from the usual sources or add a new one; new sources reappear once saved on any debt or bill. */
+function OriginField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const { s } = useAppState();
+  const [adding, setAdding] = useState(false);
+  const saved = [...s.debts.map(d => d.origin?.trim() ?? ''), ...s.bills.map(b => b.origin?.trim() ?? '')].filter(Boolean);
+  const options = [...new Set([...DEFAULT_ORIGINS, ...saved, ...(value.trim() ? [value.trim()] : [])])];
+  return <div><Label htmlFor={id}>Onde é a dívida</Label>
+    {adding
+      ? <div className="flex gap-2"><Input id={id} autoFocus placeholder="Nome da nova opção" value={value} onChange={e => onChange(e.target.value)} /><Button type="button" variant="outline" size="sm" className="h-10" onClick={() => setAdding(false)}>OK</Button></div>
+      : <NativeSelect id={id} value={value} onChange={e => { if (e.target.value === NEW) { onChange(''); setAdding(true); } else onChange(e.target.value); }}>
+          <option value="">Escolha…</option>
+          {options.map(o => <option key={o} value={o}>{o}</option>)}
+          <option value={NEW}>+ Adicionar outra opção…</option>
+        </NativeSelect>}
+  </div>;
+}
+
 function DebtForm({ id, draft, setDraft, names }: { id: string; draft: Draft; setDraft: (d: Draft) => void; names: [string, string] }) {
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const fieldId = (name: string) => `debt-${id}-${name}`;
   return <div className="debt-editor-fields">
     <div><Label htmlFor={fieldId('name')}>Nome</Label><Input id={fieldId('name')} value={draft.name} onChange={e => set({ name: e.target.value })} /></div>
-    <div><Label htmlFor={fieldId('origin')}>Onde é a dívida</Label><Input id={fieldId('origin')} placeholder="Ex.: cartão do pai" value={draft.origin} onChange={e => set({ origin: e.target.value })} /></div>
+    <OriginField id={fieldId('origin')} value={draft.origin} onChange={origin => set({ origin })} />
     <div><Label htmlFor={fieldId('owner')}>Responsável</Label><NativeSelect id={fieldId('owner')} value={draft.owner} onChange={e => set({ owner: e.target.value })}><option value="0">{names[0]}</option><option value="1">{names[1]}</option><option value="both">Os dois</option>{draft.owner === 'custom' && <option value="custom">Dividido por % (aba Divisão)</option>}</NativeSelect></div>
     <div><Label htmlFor={fieldId('amount')}>Valor da parcela (R$)</Label><Input id={fieldId('amount')} type="number" min="0" step="0.01" value={draft.amount} onChange={e => set({ amount: e.target.value })} /></div>
     <div><Label htmlFor={fieldId('day')}>Vence no dia</Label><Input id={fieldId('day')} type="number" min="1" max="31" value={draft.day} onChange={e => set({ day: e.target.value })} /></div>
