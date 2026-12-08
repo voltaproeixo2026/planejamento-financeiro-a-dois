@@ -229,6 +229,8 @@ function Bills({ month }: { month: string }) {
   const { s, update } = useAppState();
   const today = new Date().toISOString().slice(0, 10);
   const [f, setF] = useState({ name: "", category: billCategories(s)[0] ?? "Casa", amount: "", day: "10", person: "", once: false, origin: "" });
+  const [billMonth, setBillMonth] = useState<{ viewed: string; selected: string } | null>(null);
+  const selectedMonth = billMonth?.viewed === month ? billMonth.selected : month;
   const [dup, setDup] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const items = itemsForMonth(s, month).filter((i) => i.kind === "bill");
@@ -238,16 +240,17 @@ function Bills({ month }: { month: string }) {
 
   const create = () => {
     const amount = toCents(f.amount), day = Number(f.day);
-    update((st) => ({ ...st, bills: [...st.bills, { id: uid(), name: f.name.trim(), category: f.category, amount, day, person: f.person === "" ? null : (Number(f.person) as Person), shared: f.person === "", ...(f.origin ? { origin: f.origin } : {}), start: month, ...(f.once ? { end: month } : {}), paid: {} }] }));
-    setF({ ...f, name: "", amount: "" }); setDup(false); toast.success(f.once ? `Conta lançada só em ${monthLabel(month)}.` : `Conta adicionada em ${monthLabel(month)}. Ela se repete nos meses seguintes.`);
+    update((st) => ({ ...st, bills: [...st.bills, { id: uid(), name: f.name.trim(), category: f.category, amount, day, person: f.person === "" ? null : (Number(f.person) as Person), shared: f.person === "", ...(f.origin ? { origin: f.origin } : {}), start: selectedMonth, ...(f.once ? { end: selectedMonth } : {}), paid: {} }] }));
+    setF({ ...f, name: "", amount: "" }); setDup(false); toast.success(f.once ? `Conta lançada só em ${monthLabel(selectedMonth)}.` : `Conta adicionada em ${monthLabel(selectedMonth)}. Ela se repete nos meses seguintes.`);
   };
   const add = (e: React.FormEvent) => {
     e.preventDefault();
     const amount = toCents(f.amount), day = Number(f.day);
     if (!f.name.trim() || amount <= 0) { toast.error("Informe nome e valor maior que zero."); return; }
     if (!Number.isInteger(day) || day < 1 || day > 31) { toast.error("Dia deve estar entre 1 e 31."); return; }
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(selectedMonth)) { toast.error("Escolha o mês da conta."); return; }
     // Same name and day in other months is normal (the bill repeats every month). Only warn about the same name in this month.
-    if (!dup && items.some((i) => i.name.trim().toLowerCase() === f.name.trim().toLowerCase())) { setDup(true); return; }
+    if (!dup && itemsForMonth(s, selectedMonth).some((i) => i.kind === "bill" && i.name.trim().toLowerCase() === f.name.trim().toLowerCase())) { setDup(true); return; }
     create();
   };
   const repeat = (b: Bill) => {
@@ -270,12 +273,12 @@ function Bills({ month }: { month: string }) {
         <F label="Vencimento (dia)"><Input type="number" min="1" max="31" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} /></F>
         <F label="De quem"><PersonSelect allowNone value={f.person} onChange={(v) => setF({ ...f, person: v })} /></F>
         <F label="No cartão / onde é"><NativeSelect aria-label="No cartão / onde é" value={f.origin} onChange={(e) => setF({ ...f, origin: e.target.value })}><option value="">Nenhum</option>{origins.map((o) => <option key={o} value={o}>{o}</option>)}</NativeSelect></F>
-        <F label="Começa em"><Input readOnly value={monthLabel(month)} className="capitalize" aria-label="Mês de início" /></F>
+        <F label="Mês da conta"><Input type="month" required value={selectedMonth} aria-label="Mês de início" onChange={(e) => { setBillMonth({ viewed: month, selected: e.target.value }); setDup(false); }} /></F>
         <F label="Repete?"><NativeSelect aria-label="Repete?" value={f.once ? "once" : "always"} onChange={(e) => setF({ ...f, once: e.target.value === "once" })}><option value="always">Todo mês</option><option value="once">Só neste mês</option></NativeSelect></F>
         <div className="flex items-end"><Button type="submit" className="w-full">Adicionar</Button></div>
       </form>
       {dup && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-muted p-3 text-sm">
-        <span>Já existe uma conta com esse nome em {monthLabel(month)}. Lançar mesmo assim?</span>
+        <span>Já existe uma conta com esse nome em {monthLabel(selectedMonth)}. Lançar mesmo assim?</span>
         <Button size="sm" onClick={create}>Lançar mesmo assim</Button><Button size="sm" variant="ghost" onClick={() => setDup(false)}>Cancelar</Button>
       </div>}
       {items.length ? <ul className="divide-y">{items.map((i) => {
@@ -302,6 +305,13 @@ function Bills({ month }: { month: string }) {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <Label className="flex items-center gap-2 text-xs">Primeiro mês
+                <Input type="month" className="h-8 w-auto" aria-label={`Primeiro mês de ${b.name}`} value={b.start} onChange={(e) => {
+                  const start = e.target.value;
+                  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(start)) return;
+                  patchBill(b.id, (x) => ({ ...x, start, ...(x.end && x.end < start ? { end: start } : {}) }));
+                }} />
+              </Label>
               <NativeSelect aria-label={`Categoria de ${b.name}`} className="h-8 w-auto text-xs" value={b.category} onChange={(e) => patchBill(b.id, (x) => ({ ...x, category: e.target.value }))}>
                 {!billCategories(s).includes(b.category) && <option value={b.category}>{b.category || "Sem categoria"}</option>}
                 {billCategories(s).map((c) => <option key={c} value={c}>{c}</option>)}

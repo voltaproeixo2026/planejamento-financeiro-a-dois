@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { emptyState, itemsForMonth, type AppState } from '@/lib/finance';
+import { emptyState, itemsForMonth, summarize, type AppState } from '@/lib/finance';
 
 const household = vi.hoisted(() => ({ state: {} as AppState }));
 vi.mock('@/lib/household', () => ({ useAppState: () => ({ s: household.state, update: (fn: (s: AppState) => AppState) => { household.state = fn(household.state); } }) }));
@@ -15,6 +15,34 @@ const setup = () => {
 const billsOf = (m: string) => itemsForMonth(household.state, m).filter(i => i.kind === 'bill');
 
 describe('Contas fixas por mês', () => {
+  it('uma conta cadastrada para janeiro não entra em dezembro', () => {
+    household.state = emptyState(['Bianca', 'Julio']);
+    render(<Accounts month="2026-12" />);
+    const monthInput = screen.getByLabelText('Mês de início');
+    const form = monthInput.closest('form');
+    if (!form) throw new Error('Formulário de conta não encontrado');
+    const [name, amount] = Array.from(form.querySelectorAll('input'));
+    if (!name || !amount) throw new Error('Campos de conta não encontrados');
+    fireEvent.change(name, { target: { value: 'Internet' } });
+    fireEvent.change(amount, { target: { value: '100' } });
+    fireEvent.change(monthInput, { target: { value: '2027-01' } });
+    fireEvent.submit(form);
+    expect(household.state.bills[0]?.start).toBe('2027-01');
+    expect(billsOf('2026-12')).toHaveLength(0);
+    expect(summarize(household.state, '2026-12').sharedTotal).toBe(0);
+    expect(billsOf('2027-01')[0]?.amount).toBe(10000);
+  });
+
+  it('permite corrigir uma conta de dezembro para começar em janeiro', () => {
+    household.state = { ...emptyState(['Bianca', 'Julio']), bills: [{ id: 'internet', name: 'Internet', category: 'Casa', amount: 10000, day: 10, person: null, shared: true, start: '2026-12', paid: {} }] };
+    const { rerender } = render(<Accounts month="2026-12" />);
+    fireEvent.change(screen.getByLabelText('Primeiro mês de Internet'), { target: { value: '2027-01' } });
+    rerender(<Accounts month="2026-12" />);
+    expect(billsOf('2026-12')).toHaveLength(0);
+    expect(summarize(household.state, '2026-12').sharedTotal).toBe(0);
+    expect(billsOf('2027-01')[0]?.amount).toBe(10000);
+  });
+
   it('lança a mesma conta (mesmo nome e dia) em outro mês sem bloquear', () => {
     household.state = emptyState(['Bianca', 'Julio']);
     const { rerender } = render(<Accounts month="2026-11" />);
