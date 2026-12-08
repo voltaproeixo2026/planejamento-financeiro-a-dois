@@ -33,14 +33,33 @@ describe('Contas fixas por mês', () => {
     expect(billsOf('2027-01')[0]?.amount).toBe(10000);
   });
 
-  it('permite corrigir uma conta de dezembro para começar em janeiro', () => {
-    household.state = { ...emptyState(['Bianca', 'Julio']), bills: [{ id: 'internet', name: 'Internet', category: 'Casa', amount: 10000, day: 10, person: null, shared: true, start: '2026-12', paid: {} }] };
+  it('permite zerar dezembro sem alterar novembro nem a cobrança de janeiro', () => {
+    setup();
     const { rerender } = render(<Accounts month="2026-12" />);
-    fireEvent.change(screen.getByLabelText('Primeiro mês de Internet'), { target: { value: '2027-01' } });
+    const input = screen.getByLabelText('Valor neste mês (R$)');
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.blur(input);
     rerender(<Accounts month="2026-12" />);
-    expect(billsOf('2026-12')).toHaveLength(0);
+    expect(household.state.bills[0]?.start).toBe('2026-10');
+    expect(billsOf('2026-11')[0]?.amount).toBe(7000);
+    expect(billsOf('2026-12')[0]?.amount).toBe(0);
     expect(summarize(household.state, '2026-12').sharedTotal).toBe(0);
-    expect(billsOf('2027-01')[0]?.amount).toBe(10000);
+    expect(billsOf('2027-01')[0]?.amount).toBe(7000);
+    rerender(<Accounts month="2027-01" />);
+    expect((screen.getByLabelText('Valor neste mês (R$)') as HTMLInputElement).value).toBe('70');
+  });
+
+  it('zerar dezembro preserva o valor já definido para janeiro', () => {
+    setup();
+    const bill = household.state.bills[0];
+    if (!bill) throw new Error('Conta não encontrada');
+    bill.values = { '2027-01': 9500 };
+    render(<Accounts month="2026-12" />);
+    const input = screen.getByLabelText('Valor neste mês (R$)');
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.blur(input);
+    expect(billsOf('2026-12')[0]?.amount).toBe(0);
+    expect(billsOf('2027-01')[0]?.amount).toBe(9500);
   });
 
   it('lança a mesma conta (mesmo nome e dia) em outro mês sem bloquear', () => {

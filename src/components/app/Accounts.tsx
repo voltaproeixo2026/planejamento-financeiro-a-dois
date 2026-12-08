@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useAppState } from "@/lib/household";
-import { BRL, categoryMonthTotals, addCategory, addMonths, billCategories, removeCategory, renameCategory, payerLabel, billActive, billValueMonth, debtSummary, fmtDate, incomeReceipts, itemsForMonth, lastTimeBill, monthLabel, repeatBill, setBillMonthValue, stopBillFrom, toCents, uid, type Bill, type Freq, type Person } from "@/lib/finance";
+import { BRL, categoryMonthTotals, addCategory, addMonths, billCategories, removeCategory, renameCategory, payerLabel, billActive, billAmount, billValueMonth, debtSummary, fmtDate, incomeReceipts, itemsForMonth, lastTimeBill, monthLabel, repeatBill, setBillMonthValue, stopBillFrom, toCents, uid, type Bill, type Freq, type Person } from "@/lib/finance";
 import { Empty, NativeSelect, Section, Status } from "./ui-bits";
 import { togglePaid } from "./Dashboard";
 
@@ -213,7 +213,7 @@ function BillValue({ id, cents, onCommit }: { id: string; cents: number; onCommi
     if (draft === null) return;
     const c = toCents(draft);
     setDraft(null);
-    if (draft.trim() === "" || c <= 0) { toast.error("Informe um valor maior que zero."); return; }
+    if (draft.trim() === "" || !Number.isFinite(c) || c < 0) { toast.error("Informe um valor igual ou maior que zero."); return; }
     if (c !== cents) onCommit(c);
   };
   return (
@@ -299,19 +299,19 @@ function Bills({ month }: { month: string }) {
                 <p className="text-xs text-muted-foreground">vence {fmtDate(i.date)} · {i.splitA !== undefined ? `Dividida: ${payerLabel(s.names, i)}` : i.shared ? `Compartilhada · metade ${BRL(Math.round(i.amount / 2))}` : `Individual de ${s.names[i.person ?? 0]}`}{b.origin ? ` · faz parte de ${b.origin}` : ""}{b.end && !last ? ` · até ${monthLabel(b.end)}` : ""}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <BillValue key={`${b.id}-${month}-${i.amount}`} id={`bill-value-${b.id}`} cents={i.amount} onCommit={(c) => patchBill(b.id, (x) => setBillMonthValue(x, month, c))} />
-                <Status paid={i.paid} overdue={i.date < today} />
-                <Button size="sm" variant="outline" onClick={() => togglePaid(update, i, month, s)}>{i.paid ? "Desfazer" : "Marcar paga"}</Button>
+                <BillValue key={`${b.id}-${month}-${i.amount}`} id={`bill-value-${b.id}`} cents={i.amount} onCommit={(c) => patchBill(b.id, (x) => {
+                  // A zero is a one-month exception; retain the existing next-month amount.
+                  const preserved = c === 0 && billActive(x, next) && x.values?.[next] === undefined
+                    ? setBillMonthValue(x, next, billAmount(x, next)) : x;
+                  return setBillMonthValue(preserved, month, c);
+                })} />
+                {i.amount === 0 ? <span className="text-xs text-muted-foreground">Sem cobrança neste mês</span> : <>
+                  <Status paid={i.paid} overdue={i.date < today} />
+                  <Button size="sm" variant="outline" onClick={() => togglePaid(update, i, month, s)}>{i.paid ? "Desfazer" : "Marcar paga"}</Button>
+                </>}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Label className="flex items-center gap-2 text-xs">Primeiro mês
-                <Input type="month" className="h-8 w-auto" aria-label={`Primeiro mês de ${b.name}`} value={b.start} onChange={(e) => {
-                  const start = e.target.value;
-                  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(start)) return;
-                  patchBill(b.id, (x) => ({ ...x, start, ...(x.end && x.end < start ? { end: start } : {}) }));
-                }} />
-              </Label>
               <NativeSelect aria-label={`Categoria de ${b.name}`} className="h-8 w-auto text-xs" value={b.category} onChange={(e) => patchBill(b.id, (x) => ({ ...x, category: e.target.value }))}>
                 {!billCategories(s).includes(b.category) && <option value={b.category}>{b.category || "Sem categoria"}</option>}
                 {billCategories(s).map((c) => <option key={c} value={c}>{c}</option>)}
