@@ -178,3 +178,47 @@ describe('Contas fixas por mês', () => {
     expect(screen.queryByText('Contas fixas')).toBeNull();
   });
 });
+
+describe('Opções de "onde" nas contas fixas', () => {
+  it('adiciona uma opção, seleciona na nova conta e mantém a opção salva', () => {
+    setup();
+    render(<Accounts month="2026-10" />);
+    const select = screen.getByLabelText('Onde') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(expect.arrayContaining(['Cartão mãe', 'Cartão Josias', 'Empréstimo Josias', 'Cartão Cícero']));
+    fireEvent.change(select, { target: { value: '__manage_origins__' } });
+    fireEvent.change(screen.getByLabelText('Nova opção de onde'), { target: { value: 'Cartão da avó' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar opção' }));
+    expect(household.state.originOptions).toContain('Cartão da avó');
+    expect((screen.getByLabelText('Onde') as HTMLSelectElement).value).toBe('Cartão da avó');
+    const form = screen.getByLabelText('Mês de início').closest('form')!;
+    const [name, amount] = Array.from(form.querySelectorAll('input'));
+    fireEvent.change(name!, { target: { value: 'Assinatura' } });
+    fireEvent.change(amount!, { target: { value: '30' } });
+    fireEvent.submit(form);
+    expect(household.state.bills.find((b) => b.name === 'Assinatura')).toMatchObject({ origin: 'Cartão da avó' });
+  });
+
+  it('exclui uma opção sem apagar a conta que a utilizava', () => {
+    setup();
+    household.state.originOptions = ['Cartão mãe', 'Cartão da avó'];
+    household.state.bills[0]!.origin = 'Cartão da avó';
+    render(<Accounts month="2026-10" />);
+    fireEvent.change(screen.getByLabelText('Onde de Água'), { target: { value: '__manage_origins__' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir opção Cartão da avó' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir' }));
+    expect(household.state.originOptions).not.toContain('Cartão da avó');
+    expect(household.state.bills).toHaveLength(1);
+    expect(household.state.bills[0]!.origin).toBeUndefined();
+  });
+});
+
+describe('Opção criada a partir de uma conta existente', () => {
+  it('já fica selecionada nessa conta', () => {
+    setup();
+    render(<Accounts month="2026-10" />);
+    fireEvent.change(screen.getByLabelText('Onde de Água'), { target: { value: '__manage_origins__' } });
+    fireEvent.change(screen.getByLabelText('Nova opção de onde'), { target: { value: 'Cartão do trabalho' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar opção' }));
+    expect(household.state.bills[0]).toMatchObject({ name: 'Água', origin: 'Cartão do trabalho' });
+  });
+});

@@ -6,13 +6,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useAppState } from "@/lib/household";
-import { BRL, categoryMonthTotals, addCategory, addMonths, billCategories, removeCategory, renameCategory, payerLabel, billActive, billAmount, billValueMonth, debtSummary, fmtDate, incomeReceipts, itemsForMonth, lastTimeBill, monthLabel, repeatBill, setBillMonthValue, stopBillFrom, toCents, uid, type Bill, type Freq, type Person } from "@/lib/finance";
+import { BRL, categoryMonthTotals, addCategory, addMonths, billCategories, removeCategory, renameCategory, payerLabel, billActive, billAmount, billValueMonth, debtSummary, fmtDate, incomeReceipts, itemsForMonth, lastTimeBill, monthLabel, repeatBill, setBillMonthValue, stopBillFrom, toCents, uid, type AppState, type Bill, type Freq, type Person } from "@/lib/finance";
 import { Empty, NativeSelect, Section, Status } from "./ui-bits";
 import { togglePaid } from "./Dashboard";
 
 const F = ({ label, children }: { label: string; children: React.ReactNode }) => <div className="space-y-1"><Label className="text-xs">{label}</Label>{children}</div>;
 const weekdays = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const freqLabel: Record<Freq, string> = { monthly: "Mensal", biweekly: "Quinzenal", weekly: "Semanal" };
+const DEFAULT_ORIGINS = ["Cartão mãe", "Cartão Josias", "Empréstimo Josias", "Cartão Cícero"];
+const MANAGE_ORIGINS = "__manage_origins__";
+const originList = (s: AppState) => [...new Set([
+  ...(s.originOptions ?? DEFAULT_ORIGINS),
+  ...s.debts.map((d) => d.origin ?? ""),
+  ...s.bills.map((b) => b.origin ?? ""),
+].map((o) => o.trim()).filter(Boolean))];
 
 function PersonSelect({ value, onChange, allowNone }: { value: string; onChange: (v: string) => void; allowNone?: boolean }) {
   const { s } = useAppState();
@@ -233,10 +240,56 @@ function Bills({ month }: { month: string }) {
   const selectedMonth = billMonth?.viewed === month ? billMonth.selected : month;
   const [dup, setDup] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
+  const [managingOrigins, setManagingOrigins] = useState(false);
+  const [originTarget, setOriginTarget] = useState("new");
+  const [newOrigin, setNewOrigin] = useState("");
+  const [originToRemove, setOriginToRemove] = useState<string | null>(null);
   const items = itemsForMonth(s, month).filter((i) => i.kind === "bill");
-  const origins = [...new Set([...s.debts.map((d) => d.origin?.trim() ?? ""), ...s.bills.map((b) => b.origin?.trim() ?? "")].filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const origins = originList(s);
   const next = addMonths(month, 1);
   const patchBill = (id: string, fn: (b: Bill) => Bill) => update((st) => ({ ...st, bills: st.bills.map((b) => (b.id === id ? fn(b) : b)) }));
+  const chooseOrigin = (value: string, apply: (origin: string) => void, target = "new") => {
+    if (value === MANAGE_ORIGINS) { setOriginTarget(target); setManagingOrigins(true); return; }
+    apply(value);
+  };
+  const addOrigin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newOrigin.trim().replace(/\s+/g, " ");
+    if (!name) { toast.error("Informe o nome da nova opção."); return; }
+    if (origins.some((o) => o.toLowerCase() === name.toLowerCase())) { toast.error("Essa opção já existe."); return; }
+    update((st) => ({
+      ...st,
+      originOptions: [...new Set([...originList(st), name])],
+      bills: originTarget === "new" ? st.bills : st.bills.map((b) => b.id === originTarget ? { ...b, origin: name } : b),
+    }));
+    if (originTarget === "new") setF((current) => ({ ...current, origin: name }));
+    setNewOrigin("");
+    toast.success("Opção adicionada e selecionada.");
+  };
+  const removeOrigin = () => {
+    if (!originToRemove) return;
+    const name = originToRemove;
+    const key = name.trim().toLowerCase();
+    update((st) => ({
+      ...st,
+      originOptions: originList(st).filter((o) => o.trim().toLowerCase() !== key),
+      bills: st.bills.map((b) => {
+        if (b.origin?.trim().toLowerCase() !== key) return b;
+        const nextBill = { ...b };
+        delete nextBill.origin;
+        return nextBill;
+      }),
+      debts: st.debts.map((d) => {
+        if (d.origin?.trim().toLowerCase() !== key) return d;
+        const nextDebt = { ...d };
+        delete nextDebt.origin;
+        return nextDebt;
+      }),
+    }));
+    setF((current) => current.origin.trim().toLowerCase() === key ? { ...current, origin: "" } : current);
+    setOriginToRemove(null);
+    toast.success("Opção excluída. Nenhuma conta ou dívida foi apagada.");
+  };
 
   const create = () => {
     const amount = toCents(f.amount), day = Number(f.day);
@@ -272,11 +325,23 @@ function Bills({ month }: { month: string }) {
         <F label="Valor (R$)"><Input type="number" min="0" step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></F>
         <F label="Vencimento (dia)"><Input type="number" min="1" max="31" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} /></F>
         <F label="De quem"><PersonSelect allowNone value={f.person} onChange={(v) => setF({ ...f, person: v })} /></F>
-        <F label="No cartão / onde é"><NativeSelect aria-label="No cartão / onde é" value={f.origin} onChange={(e) => setF({ ...f, origin: e.target.value })}><option value="">Nenhum</option>{origins.map((o) => <option key={o} value={o}>{o}</option>)}</NativeSelect></F>
+        <F label="Onde"><NativeSelect aria-label="Onde" value={f.origin} onChange={(e) => chooseOrigin(e.target.value, (origin) => setF({ ...f, origin }))}><option value="">Nenhum</option>{origins.map((o) => <option key={o} value={o}>{o}</option>)}<option value={MANAGE_ORIGINS}>+ Adicionar ou excluir opções…</option></NativeSelect></F>
         <F label="Mês da conta"><Input type="month" required value={selectedMonth} aria-label="Mês de início" onChange={(e) => { setBillMonth({ viewed: month, selected: e.target.value }); setDup(false); }} /></F>
         <F label="Repete?"><NativeSelect aria-label="Repete?" value={f.once ? "once" : "always"} onChange={(e) => setF({ ...f, once: e.target.value === "once" })}><option value="always">Todo mês</option><option value="once">Só neste mês</option></NativeSelect></F>
         <div className="flex items-end"><Button type="submit" className="w-full">Adicionar</Button></div>
       </form>
+      {managingOrigins && <div role="region" aria-label="Opções de onde" className="mb-5 rounded-xl border bg-muted/40 p-4">
+        <div className="flex items-center justify-between gap-2"><h3 className="font-medium">Opções de “onde”</h3><Button type="button" size="sm" variant="ghost" onClick={() => { setManagingOrigins(false); setOriginToRemove(null); }}>Fechar</Button></div>
+        <form onSubmit={addOrigin} className="mt-3 flex flex-wrap gap-2">
+          <Input aria-label="Nova opção de onde" placeholder="Ex.: Cartão da avó" className="w-full sm:w-64" value={newOrigin} onChange={(e) => setNewOrigin(e.target.value)} />
+          <Button type="submit" size="sm">Adicionar opção</Button>
+        </form>
+        {origins.length ? <ul className="mt-3 divide-y">{origins.map((o) => <li key={o} className="flex items-center justify-between gap-2 py-2 text-sm"><span>{o}</span><Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-destructive" aria-label={`Excluir opção ${o}`} onClick={() => setOriginToRemove(o)}><Trash2 className="h-4 w-4" /></Button></li>)}</ul> : <p className="mt-3 text-sm text-muted-foreground">Nenhuma opção cadastrada.</p>}
+        {originToRemove && <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-background p-3 text-sm">
+          <span>Excluir “{originToRemove}”? Ela será retirada das contas e parcelas que a usam, sem apagar nenhuma conta ou dívida.</span>
+          <Button type="button" size="sm" variant="destructive" onClick={removeOrigin}>Excluir</Button><Button type="button" size="sm" variant="ghost" onClick={() => setOriginToRemove(null)}>Cancelar</Button>
+        </div>}
+      </div>}
       {dup && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-muted p-3 text-sm">
         <span>Já existe uma conta com esse nome em {monthLabel(selectedMonth)}. Lançar mesmo assim?</span>
         <Button size="sm" onClick={create}>Lançar mesmo assim</Button><Button size="sm" variant="ghost" onClick={() => setDup(false)}>Cancelar</Button>
@@ -316,10 +381,11 @@ function Bills({ month }: { month: string }) {
                 {!billCategories(s).includes(b.category) && <option value={b.category}>{b.category || "Sem categoria"}</option>}
                 {billCategories(s).map((c) => <option key={c} value={c}>{c}</option>)}
               </NativeSelect>
-              {origins.length > 0 && <NativeSelect aria-label={`No cartão de ${b.name}`} className="h-8 w-auto text-xs" value={b.origin ?? ""} onChange={(e) => patchBill(b.id, (x) => ({ ...x, origin: e.target.value || undefined }))}>
-                <option value="">Fora de cartão</option>
-                {origins.map((o) => <option key={o} value={o}>No {o}</option>)}
-              </NativeSelect>}
+              <NativeSelect aria-label={`Onde de ${b.name}`} className="h-8 w-auto text-xs" value={b.origin ?? ""} onChange={(e) => chooseOrigin(e.target.value, (origin) => patchBill(b.id, (x) => ({ ...x, origin: origin || undefined })), b.id)}>
+                <option value="">Nenhum</option>
+                {origins.map((o) => <option key={o} value={o}>{o}</option>)}
+                <option value={MANAGE_ORIGINS}>+ Adicionar ou excluir opções…</option>
+              </NativeSelect>
               <Button size="sm" variant="secondary" onClick={() => repeat(b)}>Repetir em {monthLabel(next)}</Button>
               {!last && <Button size="sm" variant="ghost" onClick={() => { patchBill(b.id, (x) => lastTimeBill(x, month)); toast.success(`${b.name}: última vez em ${monthLabel(month)}.`); }}>Última vez neste mês</Button>}
               <Button size="sm" variant="ghost" onClick={() => setPending({ id: b.id, kind: "stop" })}>Parar a partir deste mês</Button>

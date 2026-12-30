@@ -55,6 +55,8 @@ export interface AppState {
   carry?: Carry[] | undefined;
   /** Categories offered for fixed bills. Missing means the default list. */
   categories?: string[] | undefined;
+  /** Optional saved "onde" choices. Missing means the usual choices plus origins already in use. */
+  originOptions?: string[] | undefined;
 }
 
 export const BRL = (c: number) =>
